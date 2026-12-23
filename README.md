@@ -11,9 +11,9 @@ dello smartphone e restituire biofeedback sonoro, vibratorio e visivo con soglie
 
 ## A. Installare l'app sul telefono SENZA compilare nulla (solo l'APK)
 
-Il file `dist/BiofeedbackCinematico-debug.apk` è già compilato.
+Il file `BiofeedbackCinematico-0.3.0.apk` è già compilato.
 
-1. Copiare il file `BiofeedbackCinematico-debug.apk` sul telefono (cavo USB, Google Drive, e-mail a se stessi…).
+1. Copiare il file `BiofeedbackCinematico-0.3.0.apk` sul telefono (cavo USB, Google Drive, e-mail a se stessi…).
 2. Sul telefono aprire l'app **File** (o "I miei file"), toccare il file `.apk`.
 3. Android chiede di consentire l'installazione da questa fonte: toccare **Impostazioni**, attivare **Consenti da questa fonte**, tornare indietro.
 4. Se è già installata la versione 0.2.0, prima esportare le registrazioni da conservare (scheda Registrazioni) e disinstallarla: Android rifiuta l'aggiornamento perché la chiave di firma è cambiata. Dalla 0.3.0 in poi basta installare sopra.
@@ -65,15 +65,15 @@ L'app non è stata provata su un telefono reale durante lo sviluppo. Provare in 
 3. Scheda **Calibrazione** → seguire i 4 passi con il telefono fissato al segmento. Alla fine tutti i controlli devono essere ✔.
 4. Verificare le misure contro un riferimento semplice: ruotare il telefono di 90° appoggiandolo a uno spigolo di tavolo → "Escursione angolare" ≈ 90°.
 5. Per lo spostamento lineare: spostare il telefono di 30 cm in 1 s e fermarlo. L'ordine di grandezza deve essere corretto; il valore è sempre accompagnato dall'etichetta di affidabilità. **Non** usarlo per misure assolute di distanza.
-6. Se si sente un ritardo o scatti nel suono, o la frequenza misurata è molto inferiore a quella richiesta, abbassare a 50 Hz in **Profili → Generale** e segnalarlo.
+6. Se si sente un ritardo o scatti nel suono, o la frequenza misurata è molto inferiore a quella richiesta, abbassare a 50 Hz in **Profili → Sensori e sensibilità** e segnalarlo.
 
 ## D. Come si usa
 
 | Scheda | Funzione |
 |---|---|
-| **Monitor** | Avvia/Arresta sensori, ● Registra, Azzera angoli, stato dei feedback, parametri selezionabili ("Parametri"), grafici in tempo reale (accelerazione, velocità angolare, angolo, spostamento, oscillazioni), ultimi eventi |
+| **Monitor** | Avvia/Arresta sensori, ● Registra, Azzera angoli, accensione rapida dei quattro feedback, misure selezionabili ("Scegli misure"), grafici in tempo reale (accelerazione, velocità angolare, angolo, spostamento, oscillazioni), ultimi eventi |
 | **Calibrazione** | Procedura guidata a 4 passi, rapporto salvato e allegato alle registrazioni |
-| **Profili** | Scelta/duplicazione/ripristino profili; tutte le soglie, ciascuna con interruttore ON/OFF; regole evento personalizzate |
+| **Profili** | Scelta/duplicazione/ripristino profili; intervalli a due cursori, frequenze, timbro, prova dei suoni (♪ Ascolta); regole evento personalizzate |
 | **Registrazioni** | Elenco, grafici, **confronto A/B** di due sessioni con tabella riassuntiva, esportazione ZIP (CSV + meta.json), eliminazione |
 
 Colori: **blu** = quiete · **verde** = movimento entro i parametri · **ambra** = evento segnalato. Nelle barre a gradini: **verde** = attiva il feedback · **giallo** = tollerato · **rosso** = escluso.
