@@ -94,7 +94,7 @@ settings.gradle.kts, build.gradle.kts, gradle/, gradlew(.bat)   build Gradle (wr
 app/src/main/java/com/biofeedback/kinematics/   codice (moduli: sensor, dsp, core, config, feedback, calibration, recording, ui)
 app/src/test/                                   test unitari
 docs/ARCHITETTURA.md                            architettura, algoritmi, limiti fisici, predisposizione fase 3
-dist/                                           APK precompilato e archivio del progetto
+strumenti/registra.mjs                           scrive gli aggiornamenti sulla Lavagna Condivisa
 ```
 
 Avvertenza: strumento di supporto all'allenamento e alla ricerca; non è un dispositivo medico certificato né clinicamente validato.
