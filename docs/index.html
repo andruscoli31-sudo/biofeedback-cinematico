@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Biofeedback Cinematico</title>
+<style>
+  body { font-family: system-ui, sans-serif; margin: 0; background: #0d1220; color: #edf2fa; line-height: 1.55; }
+  main { max-width: 680px; margin: 0 auto; padding: 24px 18px 48px; }
+  h1 { font-size: 28px; margin: 8px 0 4px; }
+  h2 { font-size: 19px; color: #4fd1c5; margin-top: 28px; }
+  .sub { color: #a3b1cc; margin-top: 0; }
+  .card { background: #161d30; border: 1px solid #33405e; border-radius: 14px; padding: 16px; margin-top: 14px; }
+  a.bottone { display: inline-block; background: #4fd1c5; color: #0d1220; font-weight: 700; padding: 12px 18px; border-radius: 10px; text-decoration: none; margin-top: 8px; }
+  .avviso { color: #ffd166; }
+  li { margin: 6px 0; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Biofeedback Cinematico</h1>
+  <p class="sub">App Android per il biofeedback sonoro del movimento, in fisioterapia.</p>
+
+  <div class="card">
+    <p><strong>Che cosa fa.</strong> Usa l'accelerometro e il giroscopio del telefono, fissato al segmento del corpo, e restituisce un feedback sonoro e vibratorio:</p>
+    <ul>
+      <li><strong>Quiete</strong>: squillo di campanella quando ci si ferma, poi suono continuo finché si resta fermi.</li>
+      <li><strong>Accelerazione e decelerazione</strong>: tono che sale o scende, solo dentro l'intervallo impostato.</li>
+      <li><strong>Punto di velocità massima</strong>: segnale breve al picco del movimento.</li>
+    </ul>
+    <p>Le soglie si regolano con due cursori su una barra a gradini. Si possono scegliere tre timbri e la frequenza di campionamento.</p>
+  </div>
+
+  <h2>Scarica l'app</h2>
+  <div class="card">
+    <p>Il file APK si scarica dalla pagina delle release. Aprilo sul telefono Android 10 o successivo e tocca <strong>Installa</strong>.</p>
+    <a class="bottone" href="https://github.com/andruscoli31-sudo/biofeedback-cinematico/releases">Vai alle release</a>
+  </div>
+
+  <h2>Avvertenze</h2>
+  <div class="card avviso">
+    <p>Versione di prova, non ancora collaudata su un telefono reale. Non è un dispositivo medico e non è certificata né validata clinicamente.</p>
+  </div>
+
+  <h2>Documentazione</h2>
+  <div class="card">
+    <p>Architettura tecnica, limiti delle misure e primo collaudo sono nel <a href="https://github.com/andruscoli31-sudo/biofeedback-cinematico">repository</a>.</p>
+  </div>
+</main>
+</body>
+</html>
