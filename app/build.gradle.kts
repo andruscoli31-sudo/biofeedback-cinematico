@@ -13,9 +13,18 @@ android {
         applicationId = "com.biofeedback.kinematics"
         minSdk = 29            // Android 10
         targetSdk = 34
-        versionCode = 1
-        versionName = "0.2.0"
+        versionCode = 2
+        versionName = "0.3.0"
     }
+
+    signingConfigs {
+        // chiave di sola prova, uguale su ogni computer: gli APK successivi si installano sopra i precedenti
+        getByName("debug") {
+            storeFile = file("debug.keystore")
+            storePassword = "android"; keyAlias = "androiddebugkey"; keyPassword = "android"
+        }
+    }
+    testOptions { unitTests.isIncludeAndroidResources = true }
 
     buildTypes {
         release {
@@ -46,4 +55,8 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.7.3")
 
     testImplementation("junit:junit:4.13.2")
+    testImplementation(platform("androidx.compose:compose-bom:2024.10.01"))
+    testImplementation("androidx.compose.ui:ui-test-junit4")
+    testImplementation("org.robolectric:robolectric:4.14.1")
+    debugImplementation("androidx.compose.ui:ui-test-manifest")
 }

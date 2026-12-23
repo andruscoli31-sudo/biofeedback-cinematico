@@ -1,5 +1,8 @@
 package com.biofeedback.kinematics.ui
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.foundation.border
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,6 +22,8 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -28,16 +33,24 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.biofeedback.kinematics.FeedbackKind
+import com.biofeedback.kinematics.LiveSnapshot
 import com.biofeedback.kinematics.MainViewModel
+import com.biofeedback.kinematics.RecState
+import com.biofeedback.kinematics.config.Profile
 import com.biofeedback.kinematics.core.Channel
 import com.biofeedback.kinematics.core.EventType
 import com.biofeedback.kinematics.core.KinematicState
 import com.biofeedback.kinematics.dsp.DistanceReliability
+import com.biofeedback.kinematics.feedback.FeedbackFrame
 import com.biofeedback.kinematics.feedback.Status
 import com.biofeedback.kinematics.ui.theme.Pal
 
@@ -62,7 +75,7 @@ private fun tileSpecs(s: KinematicState): List<TileSpec> {
         TileSpec("angle", "Roll / Pitch / Yaw*", "${fmt(s.roll, 0)} / ${fmt(s.pitch, 0)} / ${fmt(s.yaw, 0)}", "°", Pal.text, "*yaw relativo, deriva nel tempo"),
         TileSpec("angvel", "Velocità angolare", fmt(s.angVel, 0), "°/s", Pal.text),
         TileSpec("angacc", "Accelerazione angolare", fmt(s.angAcc, 0), "°/s²", Pal.text),
-        TileSpec("rate", "Accel./decel. angolare", fmt(s.angSpeedRate, 0), "°/s²", if (s.angSpeedRate >= 0) Pal.ok else Pal.warn),
+        TileSpec("rate", "Accel./decel. angolare", fmt(s.angSpeedRate, 0), "°/s²", if (s.angSpeedRate >= 0) Pal.accel else Pal.decel),
         TileSpec("linacc", "Accelerazione lineare", fmt(s.linAcc, 2), "m/s²", Pal.text),
         TileSpec("jerk", "Jerk", fmt(s.jerk, 1), "m/s³", Pal.text),
         TileSpec("speed", "Velocità lineare stimata", fmt(s.speed, 2), "m/s", rc, relTxt),
@@ -87,58 +100,122 @@ fun MonitorScreen(vm: MainViewModel) {
     val profiles by vm.profiles.collectAsStateWithLifecycle()
     val activeId by vm.activeId.collectAsStateWithLifecycle()
     val calInfo by vm.calInfo.collectAsStateWithLifecycle()
-    var channel by remember { mutableStateOf(Channel.ANGLE) }
-    var pick by remember { mutableStateOf(false) }
+    val profile = profiles.firstOrNull { it.id == activeId } ?: return
+    MonitorContent(
+        snap, monitoring, rec, tiles, profile, calInfo,
+        MonitorActions(
+            start = vm::startMonitoring, stop = vm::stopMonitoring, startRec = vm::startRecording, stopRec = vm::stopRecording,
+            zero = vm::zeroAngles, reset = vm::resetCounters, toggleTile = vm::toggleTile, toggleFeedback = vm::toggleFeedback
+        )
+    )
+}
 
+class MonitorActions(
+    val start: () -> Unit = {}, val stop: () -> Unit = {}, val startRec: () -> Unit = {}, val stopRec: () -> Unit = {},
+    val zero: () -> Unit = {}, val reset: () -> Unit = {}, val toggleTile: (String) -> Unit = {},
+    val toggleFeedback: (FeedbackKind) -> Unit = {}
+)
+
+/** Scheda di un feedback: un tocco lo accende o lo spegne, si illumina quando sta suonando. */
+@Composable
+private fun FeedbackCard(
+    title: String, glyph: String, color: Color, enabled: Boolean, active: Boolean, detail: String,
+    level: Float, modifier: Modifier, onToggle: () -> Unit
+) {
+    val fill by animateColorAsState(if (active) color else if (enabled) color.copy(alpha = 0.16f) else Pal.surface, label = "fill")
+    val ink = if (active) Pal.bg else if (enabled) Pal.text else Pal.muted
+    Column(
+        modifier.clip(RoundedCornerShape(16.dp)).background(fill)
+            .border(1.5.dp, if (enabled) color else Pal.line, RoundedCornerShape(16.dp))
+            .toggleable(enabled, role = Role.Switch) { onToggle() }.padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(glyph, color = if (active) Pal.bg else if (enabled) color else Pal.muted, fontSize = 22.sp, modifier = Modifier.weight(1f))
+            Switch(
+                enabled, onCheckedChange = null,
+                colors = SwitchDefaults.colors(checkedTrackColor = if (active) Pal.bg else color, checkedThumbColor = if (active) color else Pal.bg)
+            )
+        }
+        Text(title, color = ink, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+        Text(if (enabled) detail else "Spento", color = ink, fontSize = 12.sp)
+        Box(Modifier.fillMaxWidth().height(5.dp).background(if (active) Pal.bg.copy(alpha = 0.25f) else Pal.line, RoundedCornerShape(3.dp))) {
+            if (active) Box(Modifier.fillMaxWidth(level.coerceIn(0f, 1f)).height(5.dp).background(Pal.bg, RoundedCornerShape(3.dp)))
+        }
+    }
+}
+
+@Composable
+fun MonitorContent(
+    snap: LiveSnapshot, monitoring: Boolean, rec: RecState, tiles: Set<String>, profile: Profile, calInfo: String?, act: MonitorActions
+) {
+    var channel by remember { mutableStateOf(Channel.ANGVEL) }
+    var pick by remember { mutableStateOf(false) }
     val s = snap.state
-    val fb = snap.feedback
+    val fb = if (monitoring) snap.feedback else FeedbackFrame()
     val (bandColor, bandText) = when {
-        !monitoring -> Pal.muted to "FERMO"
-        fb.anyExceeded -> Pal.warn to "SOGLIA SUPERATA"
-        s.quiet -> Pal.quiet to "QUIETE"
-        else -> Pal.ok to "MOVIMENTO NEI PARAMETRI"
+        !monitoring -> Pal.muted to "Pronto"
+        fb.anyExceeded -> Pal.warn to "Evento segnalato"
+        fb.quiet == Status.ACTIVE || s.quiet -> Pal.quiet to "In quiete"
+        else -> Pal.ok to "In movimento"
     }
 
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        // stato
-        Box(Modifier.fillMaxWidth().background(bandColor.copy(alpha = 0.22f), RoundedCornerShape(8.dp)).padding(14.dp)) {
-            Column {
-                Text(bandText, color = bandColor, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-                Text(
-                    (profiles.firstOrNull { it.id == activeId }?.name ?: "") + "  ·  " +
-                        (if (monitoring) "${fmt(s.sampleRateHz, 0)} Hz" else "sensori fermi") +
-                        (if (rec.active) "  ·  ● REC ${fmt(rec.elapsedS, 0)} s" else ""),
-                    color = Pal.muted, fontSize = 12.sp
-                )
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        // stato e comandi
+        Column(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp))
+                .background(Brush.linearGradient(listOf(bandColor.copy(alpha = 0.42f), Pal.surface))).padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(bandText, color = Pal.text, fontSize = 28.sp, fontWeight = FontWeight.Bold)
+                    Text(profile.name, color = Pal.text, fontSize = 13.sp)
+                }
+                Column(horizontalAlignment = Alignment.End) {
+                    Text(if (monitoring) "${fmt(s.sampleRateHz, 0)} Hz" else "${profile.general.sampleRateHz} Hz", color = Pal.text, fontSize = 14.sp)
+                    if (rec.active) Text("● ${fmt(rec.elapsedS, 0)} s", color = Pal.bad, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (!monitoring) Button(act.start, Modifier.weight(1f).height(52.dp)) { Text("Avvia", fontSize = 16.sp, fontWeight = FontWeight.Bold) }
+                else Button(act.stop, Modifier.weight(1f).height(52.dp), colors = ButtonDefaults.buttonColors(containerColor = Pal.text, contentColor = Pal.bg)) { Text("Arresta", fontSize = 16.sp, fontWeight = FontWeight.Bold) }
+                if (!rec.active) OutlinedButton(act.startRec, Modifier.weight(1f).height(52.dp), enabled = monitoring) { Text("Registra", fontSize = 16.sp) }
+                else Button(act.stopRec, Modifier.weight(1f).height(52.dp), colors = ButtonDefaults.buttonColors(containerColor = Pal.bad, contentColor = Color.White)) { Text("Fine reg.", fontSize = 16.sp) }
             }
         }
-        // comandi
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (!monitoring) Button(onClick = { vm.startMonitoring() }, Modifier.weight(1f)) { Text("Avvia") }
-            else Button(onClick = { vm.stopMonitoring() }, Modifier.weight(1f), colors = ButtonDefaults.buttonColors(containerColor = Pal.surface2, contentColor = Pal.text)) { Text("Arresta") }
-            if (!rec.active) OutlinedButton(onClick = { vm.startRecording() }, Modifier.weight(1f), enabled = monitoring) { Text("● Registra") }
-            else Button(onClick = { vm.stopRecording() }, Modifier.weight(1f), colors = ButtonDefaults.buttonColors(containerColor = Pal.bad)) { Text("■ Stop reg.") }
+
+        // selezione rapida dei feedback
+        val peakTxt = if (monitoring && !fb.lastPeak.isNaN()) "ultimo ${fmt(fb.lastPeak, 0)} · max ${fmt(fb.maxPeak, 0)} °/s" else "In ascolto"
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            FeedbackCard("Quiete", "◉", Pal.quiet, profile.quiet.enabled, fb.quiet == Status.ACTIVE,
+                if (monitoring && s.quiet) "fermo da ${fmt(s.quietTimeS, 1)} s" else "In ascolto", 1f, Modifier.weight(1f)) { act.toggleFeedback(FeedbackKind.QUIET) }
+            FeedbackCard("Velocità massima", "▲", Pal.peak, profile.peak.enabled, fb.peak == Status.ACTIVE,
+                peakTxt, 1f, Modifier.weight(1f)) { act.toggleFeedback(FeedbackKind.PEAK) }
         }
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            FeedbackCard("Accelerazione", "↗", Pal.accel, profile.accel.enabled, fb.accel == Status.ACTIVE,
+                if (fb.accel == Status.ACTIVE) "Tono in salita" else "In ascolto", fb.accelLevel, Modifier.weight(1f)) { act.toggleFeedback(FeedbackKind.ACCEL) }
+            FeedbackCard("Decelerazione", "↘", Pal.decel, profile.decel.enabled, fb.decel == Status.ACTIVE,
+                if (fb.decel == Status.ACTIVE) "Tono in discesa" else "In ascolto", fb.decelLevel, Modifier.weight(1f)) { act.toggleFeedback(FeedbackKind.DECEL) }
+        }
+
+        if (profile.accel.enabled || profile.decel.enabled) Panel("Intervallo di feedback") {
+            if (profile.accel.enabled) BandGauge("Accelerazione", profile.accel.source.unit, profile.accel.band, profile.accel.source.scale,
+                if (monitoring) fb.accelValue else null, fb.accel == Status.ACTIVE)
+            if (profile.decel.enabled) BandGauge("Decelerazione", profile.decel.source.unit, profile.decel.band, profile.decel.source.scale,
+                if (monitoring) fb.decelValue else null, fb.decel == Status.ACTIVE)
+            Legend(Pal.inside to "suona", Pal.outside to "escluso")
+            Note(if (monitoring) "La linea bianca è il movimento di adesso. L'intervallo si regola in Profili." else "L'intervallo si regola in Profili.")
+        }
+
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(onClick = { vm.zeroAngles() }, Modifier.weight(1f), enabled = monitoring) { Text("Azzera angoli") }
-            OutlinedButton(onClick = { vm.resetCounters() }, Modifier.weight(1f), enabled = monitoring) { Text("Azzera conteggi") }
-            OutlinedButton(onClick = { pick = true }, Modifier.weight(1f)) { Text("Parametri") }
+            OutlinedButton(act.zero, Modifier.weight(1f), enabled = monitoring) { Text("Azzera angoli") }
+            OutlinedButton(act.reset, Modifier.weight(1f), enabled = monitoring) { Text("Azzera conteggi") }
         }
         if (calInfo == null) Note("⚠ Nessuna calibrazione: eseguire la procedura guidata (scheda Calibrazione) per angoli e quiete affidabili.")
 
-        // stato feedback
-        Panel("Stato dei feedback") {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                StatusChip("Quiete", Pal.quiet, fb.quiet == Status.ACTIVE, Modifier.weight(1f))
-                StatusChip("Accelerazione ↑", Pal.ok, fb.accel == Status.ACTIVE, Modifier.weight(1f), fb.accelLevel)
-                StatusChip("Decelerazione ↓", Pal.warn, fb.decel == Status.ACTIVE, Modifier.weight(1f), fb.decelLevel)
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("OFF: " + listOf(
-                    "quiete" to fb.quiet, "accel." to fb.accel, "decel." to fb.decel
-                ).filter { it.second == Status.OFF }.joinToString { it.first }.ifEmpty { "–" },
-                    color = Pal.muted, fontSize = 11.sp)
-            }
+        if (fb.rules.isNotEmpty()) Panel("Eventi del profilo") {
             fb.rules.chunked(2).forEach { row ->
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     row.forEach { r ->
@@ -151,6 +228,10 @@ fun MonitorScreen(vm: MainViewModel) {
         }
 
         // metriche
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Misure", color = Pal.accent, fontSize = 16.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+            TextButton({ pick = true }) { Text("Scegli misure") }
+        }
         val specs = tileSpecs(s).filter { it.id in tiles }
         specs.chunked(2).forEach { row ->
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -160,7 +241,7 @@ fun MonitorScreen(vm: MainViewModel) {
         }
 
         // grafici
-        Panel("Grafico in tempo reale (ultimi 10 s)") {
+        Panel("Grafico degli ultimi 10 s") {
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.horizontalScrollCompat()) {
                 Channel.values().forEach { ch ->
                     FilterChip(selected = channel == ch, onClick = { channel = ch }, label = { Text(ch.label, fontSize = 12.sp) })
@@ -172,7 +253,7 @@ fun MonitorScreen(vm: MainViewModel) {
             val x = FloatArray(n) { (it - (n - 1)) * 0.04f }
             LineChart(
                 series = data.mapIndexed { i, y -> ChartSeries(channel.seriesNames[i], colors[i % 3], y, x) },
-                unit = channel.unit, xUnit = "s", modifier = Modifier.fillMaxWidth().height(190.dp)
+                unit = channel.unit, xUnit = "s", modifier = Modifier.fillMaxWidth().height(200.dp), markMax = channel == Channel.ANGVEL
             )
             if (channel == Channel.DISP) Note("Lo spostamento è una STIMA per doppia integrazione: i tratti non attendibili sono omessi dal grafico.")
         }
@@ -198,7 +279,7 @@ fun MonitorScreen(vm: MainViewModel) {
                 Column(Modifier.verticalScroll(rememberScrollState())) {
                     all.forEach { t ->
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Checkbox(t.id in tiles, { vm.toggleTile(t.id) }); Text(t.title, fontSize = 14.sp)
+                            Checkbox(t.id in tiles, { act.toggleTile(t.id) }); Text(t.title, fontSize = 14.sp)
                         }
                     }
                 }

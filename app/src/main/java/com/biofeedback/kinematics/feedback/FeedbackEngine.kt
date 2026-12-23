@@ -7,10 +7,12 @@ import com.biofeedback.kinematics.config.DynSource
 import com.biofeedback.kinematics.config.EventRule
 import com.biofeedback.kinematics.config.Metric
 import com.biofeedback.kinematics.config.OutputSel
+import com.biofeedback.kinematics.config.PEAK_SCALE
 import com.biofeedback.kinematics.config.Profile
 import com.biofeedback.kinematics.core.EventType
 import com.biofeedback.kinematics.core.FeedbackEvent
 import com.biofeedback.kinematics.core.KinematicState
+import com.biofeedback.kinematics.dsp.PeakDetector
 import com.biofeedback.kinematics.dsp.QuietDetector
 import kotlin.math.abs
 
@@ -25,6 +27,12 @@ data class FeedbackFrame(
     val decel: Status = Status.OFF,
     val accelLevel: Float = 0f,
     val decelLevel: Float = 0f,
+    val peak: Status = Status.OFF,
+    /** Valori istantanei confrontati con gli intervalli (già corretti per la sensibilità). */
+    val accelValue: Double = 0.0,
+    val decelValue: Double = 0.0,
+    val lastPeak: Double = Double.NaN,                 // °/s, ultimo punto di velocità massima
+    val maxPeak: Double = Double.NaN,                  // °/s, massimo della sessione
     val rules: List<RuleStatus> = emptyList(),
     val anyExceeded: Boolean = false
 )
@@ -84,12 +92,25 @@ class FeedbackEngine(private val synth: ToneSynth, private val haptics: HapticOu
 
     @Volatile
     var profile: Profile = DefaultProfiles.all().first()
-        set(value) { field = value; resetAll() }
+        set(value) {
+            // una regolazione sullo stesso profilo non interrompe i feedback in corso
+            val changed = value.id != field.id
+            field = value
+            if (changed) resetAll()
+        }
 
     private val quietDet = QuietDetector(0.35, 4.0, 0.8)
     private val quietGate = Gate()
     private val accelGate = Gate()
     private val decelGate = Gate()
+    private val peakDet = PeakDetector()
+    private var peakStatus = Status.OFF
+    private var peakUntil = -1.0
+    private var lastPeak = Double.NaN
+    private var maxPeak = Double.NaN
+    private var accelValue = 0.0
+    private var decelValue = 0.0
+    private var quietActiveS = 0.0
     private val ruleGates = HashMap<String, Gate>()
     private val lastFire = HashMap<String, Double>()
     private val flashUntil = HashMap<String, Double>()
@@ -104,8 +125,11 @@ class FeedbackEngine(private val synth: ToneSynth, private val haptics: HapticOu
     private fun resetAll() {
         quietGate.reset(); accelGate.reset(); decelGate.reset(); ruleGates.clear(); lastFire.clear(); flashUntil.clear()
         quietDet.reset(); synth.silence(); haptics.cancel(); lastNs = 0L
-        accelLevel = 0f; decelLevel = 0f
+        accelLevel = 0f; decelLevel = 0f; quietActiveS = 0.0; peakDet.reset(); peakUntil = -1.0
     }
+
+    /** Azzera i valori di velocità massima (con i conteggi della sessione). */
+    fun resetPeaks() { peakDet.reset(); lastPeak = Double.NaN; maxPeak = Double.NaN; peakUntil = -1.0 }
 
     fun silence() { resetAll() }
 
@@ -118,6 +142,7 @@ class FeedbackEngine(private val synth: ToneSynth, private val haptics: HapticOu
         val sens = p.general.sensitivity.coerceIn(0.1f, 10f).toDouble()
         val vol = if (p.general.volume.enabled) p.general.volume.value.toDouble() else 0.0
         val vib = if (p.general.vibrationIntensity.enabled) p.general.vibrationIntensity.value else 0f
+        synth.timbre = p.general.timbre
         var events: MutableList<FeedbackEvent>? = null
         fun log(src: String, type: EventType, value: Double, out: OutputSel) {
             if (events == null) events = ArrayList(2)
@@ -136,12 +161,18 @@ class FeedbackEngine(private val synth: ToneSynth, private val haptics: HapticOu
             if (quietGate.detectedRise) log("Quiete", EventType.START, s.quietTimeS, q.out)
             if (quietGate.ended) log("Quiete", EventType.END, s.quietTimeS, q.out)
             if (quietGate.activeRise) {
-                if (q.out.sound) synth.beep(q.toneHz.or(660f).toDouble(), 220.0, vol)
+                quietActiveS = 0.0
+                if (q.out.sound) synth.bell.ring()
                 if (q.out.vibration) haptics.pulse(vib, 180)
             }
+            // suono continuo per tutta la quiete, oppure per la durata impostata
+            if (quietGate.active) quietActiveS += dt
+            val sounding = quietGate.active && q.out.sound && (q.soundDurationS <= 0f || quietActiveS <= q.soundDurationS)
+            synth.bell.freq = q.toneHz.or(880f).toDouble()
+            synth.bell.targetAmp = if (sounding) vol else 0.0
             quietStatus = if (quietGate.active) Status.ACTIVE else Status.IDLE
         } else {
-            quietStatus = Status.OFF; quietGate.reset(); quietDet.reset()
+            quietStatus = Status.OFF; quietGate.reset(); quietDet.reset(); synth.bell.targetAmp = 0.0
         }
 
         // ---------------- B/C. ACCELERAZIONE / DECELERAZIONE -------------------------------
@@ -150,6 +181,24 @@ class FeedbackEngine(private val synth: ToneSynth, private val haptics: HapticOu
         accelLevel = lastLevel
         decelStatus = dynamics("Decelerazione", p.decel, false, -rawRate(p.decel), sens, vol, vib, dtMs, decelGate, synth.decelVoice, s, ::log)
         decelLevel = lastLevel
+
+        accelValue = (rawRate(p.accel) * sens).coerceAtLeast(0.0)
+        decelValue = (-rawRate(p.decel) * sens).coerceAtLeast(0.0)
+
+        // ---------------- D. PUNTO DI VELOCITÀ MASSIMA --------------------------------------
+        val pk = p.peak
+        val peak = peakDet.update(s.angVel)            // sempre calcolato: il valore è mostrato anche a feedback spento
+        if (peak != null) {
+            lastPeak = peak
+            if (maxPeak.isNaN() || peak > maxPeak) maxPeak = peak
+            if (pk.enabled && pk.band.contains(peak, PEAK_SCALE, sens)) {
+                log("Velocità massima", EventType.START, peak, pk.out)
+                if (pk.out.sound) synth.ping(pk.toneHz.toDouble(), 90.0, vol)
+                if (pk.out.vibration) haptics.pulse(vib, 70)
+                peakUntil = s.tS + 0.4
+            }
+        }
+        peakStatus = when { !pk.enabled -> Status.OFF; s.tS < peakUntil -> Status.ACTIVE; else -> Status.IDLE }
 
         // ---------------- EVENTI SPECIFICI -------------------------------------------------
         val ids = HashSet<String>()
@@ -186,17 +235,19 @@ class FeedbackEngine(private val synth: ToneSynth, private val haptics: HapticOu
     ): Status {
         lastLevel = 0f
         if (!cfg.enabled) { voice.targetAmp = 0.0; gate.reset(); return Status.OFF }
-        val thr = cfg.threshold.or(0f) / sens
+        // attivo solo dentro l'intervallo: sotto la tolleranza minima e sopra la massima il feedback tace
+        val scale = cfg.source.scale
+        val thr = cfg.band.lo / sens
         val eps = if (cfg.source == DynSource.LINEAR) 0.05 else 5.0
-        val cond = x > maxOf(thr, eps) && !s.quiet
+        val cond = x > eps && cfg.band.contains(x, scale, sens) && !s.quiet
         gate.update(cond, dtMs, cfg.minDurationMs.or(0f).toDouble(), cfg.delayMs.or(0f).toDouble())
         if (gate.detectedRise) log(name, EventType.START, x, cfg.out)
         if (gate.ended) log(name, EventType.END, x, cfg.out)
         if (gate.active) {
-            val full = if (cfg.fullScale.enabled) cfg.fullScale.value.toDouble() else (thr * 2 + eps)
+            val full = (cfg.band.hi - cfg.band.lo) / sens
             val norm = ((x - thr) / full.coerceAtLeast(1e-6)).coerceIn(0.0, 1.0)
-            val fMin = cfg.fMinHz.or(300f).toDouble()
-            val fMax = cfg.fMaxHz.or(1800f).toDouble()
+            val fMin = cfg.fMinHz.or(100f).toDouble()
+            val fMax = cfg.fMaxHz.or(2000f).toDouble()
             voice.slew = if (cfg.slewHzPerS.enabled) cfg.slewHzPerS.value.toDouble() else 1e9
             voice.targetFreq = if (ascending) fMin + (fMax - fMin) * norm else fMax - (fMax - fMin) * norm
             voice.targetAmp = if (cfg.out.sound) vol else 0.0
@@ -231,8 +282,8 @@ class FeedbackEngine(private val synth: ToneSynth, private val haptics: HapticOu
                 else -> Status.IDLE
             }, flash)
         }
-        val exceeded = accelStatus == Status.ACTIVE || decelStatus == Status.ACTIVE ||
-            rules.any { it.status == Status.ACTIVE || it.flash }
-        return FeedbackFrame(quietStatus, accelStatus, decelStatus, accelLevel, decelLevel, rules, exceeded)
+        val exceeded = rules.any { it.status == Status.ACTIVE || it.flash }
+        return FeedbackFrame(quietStatus, accelStatus, decelStatus, accelLevel, decelLevel, peakStatus,
+            accelValue, decelValue, lastPeak, maxPeak, rules, exceeded)
     }
 }

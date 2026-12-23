@@ -7,10 +7,11 @@ object DefaultProfiles {
     fun all(): List<Profile> = listOf(
         Profile(
             id = "builtin-demo", name = "Prova rapida (tutti i feedback)", builtIn = true,
-            description = "Quiete + accelerazione (tono ascendente) + decelerazione (tono discendente) sul movimento angolare. Ideale per provare il sistema.",
+            description = "Quiete + accelerazione (tono ascendente) + decelerazione (tono discendente) + punto di velocità massima, sul movimento angolare. Ideale per provare il sistema.",
             quiet = QuietConfig(enabled = true),
-            accel = DynamicsConfig(enabled = true, source = DynSource.ANGULAR, threshold = Param(150f), fullScale = Param(600f)),
-            decel = DynamicsConfig(enabled = true, source = DynSource.ANGULAR, threshold = Param(150f), fullScale = Param(600f))
+            accel = DynamicsConfig(enabled = true, source = DynSource.ANGULAR, band = Band(150f, 750f)),
+            decel = DynamicsConfig(enabled = true, source = DynSource.ANGULAR, band = Band(150f, 750f)),
+            peak = PeakConfig(enabled = true)
         ),
         Profile(
             id = "builtin-quiet", name = "Controllo della quiete", builtIn = true,
@@ -43,8 +44,8 @@ object DefaultProfiles {
             id = "builtin-fluency", name = "Controllo della fluidità", builtIn = true,
             description = "Tono ascendente/discendente su accelerazione/decelerazione angolare + segnalazione di scatti improvvisi.",
             quiet = off(),
-            accel = DynamicsConfig(enabled = true, source = DynSource.ANGULAR, threshold = Param(120f), fullScale = Param(500f)),
-            decel = DynamicsConfig(enabled = true, source = DynSource.ANGULAR, threshold = Param(120f), fullScale = Param(500f)),
+            accel = DynamicsConfig(enabled = true, source = DynSource.ANGULAR, band = Band(100f, 600f)),
+            decel = DynamicsConfig(enabled = true, source = DynSource.ANGULAR, band = Band(100f, 600f)),
             rules = listOf(
                 EventRule(name = "Scatto improvviso", metric = Metric.JERK, threshold = 40f,
                     minDurationMs = Param(30f), out = OutputSel(false, true, true)),
@@ -80,8 +81,8 @@ object DefaultProfiles {
             id = "builtin-linear", name = "Controllo del movimento lineare", builtIn = true,
             description = "Accelerazione/decelerazione lineare e segnalazione dello spostamento stimato (solo se attendibile).",
             quiet = QuietConfig(enabled = true, minDurationMs = Param(500f)),
-            accel = DynamicsConfig(enabled = true, source = DynSource.LINEAR, threshold = Param(1.0f), fullScale = Param(4f)),
-            decel = DynamicsConfig(enabled = true, source = DynSource.LINEAR, threshold = Param(1.0f), fullScale = Param(4f)),
+            accel = DynamicsConfig(enabled = true, source = DynSource.LINEAR, band = Band(1f, 5f)),
+            decel = DynamicsConfig(enabled = true, source = DynSource.LINEAR, band = Band(1f, 5f)),
             rules = listOf(
                 EventRule(name = "Spostamento raggiunto (0,30 m)", metric = Metric.DISPLACEMENT, threshold = 0.3f,
                     minDurationMs = Param(0f, false), cooldownMs = Param(2000f), toneHz = 1200f)

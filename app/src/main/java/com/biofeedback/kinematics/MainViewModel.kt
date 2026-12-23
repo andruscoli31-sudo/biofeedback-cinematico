@@ -59,6 +59,9 @@ data class CalUi(
     val record: CalibrationRecord? = null
 )
 
+/** I quattro feedback accesi e spenti dalla schermata Monitor. */
+enum class FeedbackKind { QUIET, ACCEL, DECEL, PEAK }
+
 data class RecState(val active: Boolean = false, val elapsedS: Double = 0.0, val id: String = "")
 
 class MainViewModel(app: Application) : AndroidViewModel(app) {
@@ -113,7 +116,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val recent = ArrayDeque<FeedbackEvent>()
     private var lastPub = 0L
     private var saveJob: Job? = null
-    private var runningRate = 100
+    private var runningRate = 200
     private var lastCalibration: CalibrationRecord? = null
     private var zeroRecord: CalibrationRecord? = null
 
@@ -155,8 +158,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     // ---- monitoraggio ---------------------------------------------------------------------------
     fun startMonitoring() {
         if (_monitoring.value) return
+        previewJob?.cancel(); synth.silence()
         applyProfile()
-        engine.resetSession()
+        engine.resetSession(); feedback.resetPeaks()
         runningRate = activeProfile.general.sampleRateHz
         if (!hub.hasAccelerometer || !hub.hasGyroscope) {
             _notice.value = "Questo dispositivo non dispone di accelerometro e giroscopio."
@@ -176,12 +180,62 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun zeroAngles() = engine.zeroAngles()
-    fun resetCounters() = hub.post { engine.resetSession() }
+    fun resetCounters() = hub.post { engine.resetSession(); feedback.resetPeaks() }
     fun dismissNotice() { _notice.value = null }
 
     fun toggleTile(id: String) {
         val n = _tiles.value.toMutableSet().also { if (!it.add(id)) it.remove(id) }
         _tiles.value = n; profileRepo.visibleTiles = n
+    }
+
+    /** Accende o spegne al volo un feedback del profilo attivo (schermata Monitor). */
+    fun toggleFeedback(k: FeedbackKind) {
+        val p = activeProfile
+        updateProfile(
+            when (k) {
+                FeedbackKind.QUIET -> p.copy(quiet = p.quiet.copy(enabled = !p.quiet.enabled))
+                FeedbackKind.ACCEL -> p.copy(accel = p.accel.copy(enabled = !p.accel.enabled))
+                FeedbackKind.DECEL -> p.copy(decel = p.decel.copy(enabled = !p.decel.enabled))
+                FeedbackKind.PEAK -> p.copy(peak = p.peak.copy(enabled = !p.peak.enabled))
+            }
+        )
+    }
+
+    private var previewJob: Job? = null
+
+    /** Fa ascoltare un suono con le impostazioni attuali. A sensori attivi non serve: si sente il feedback vero. */
+    fun previewSound(k: FeedbackKind) {
+        if (_monitoring.value) { _notice.value = "Arresta il monitoraggio per ascoltare la prova del suono."; return }
+        val p = activeProfile
+        val vol = if (p.general.volume.enabled) p.general.volume.value.toDouble() else 0.0
+        if (vol <= 0.0) { _notice.value = "L'intensità sonora è a zero."; return }
+        previewJob?.cancel()
+        previewJob = viewModelScope.launch {
+            synth.silence(); synth.timbre = p.general.timbre; synth.start()
+            try {
+                when (k) {
+                    FeedbackKind.QUIET -> {
+                        synth.bell.freq = p.quiet.toneHz.or(880f).toDouble()
+                        synth.bell.targetAmp = vol; synth.bell.ring(); delay(4000)
+                    }
+                    FeedbackKind.PEAK -> { synth.ping(p.peak.toneHz.toDouble(), 90.0, vol); delay(400) }
+                    else -> {
+                        val c = if (k == FeedbackKind.ACCEL) p.accel else p.decel
+                        val v = if (k == FeedbackKind.ACCEL) synth.accelVoice else synth.decelVoice
+                        val lo = c.fMinHz.or(100f).toDouble(); val hi = c.fMaxHz.or(2000f).toDouble()
+                        v.slew = 1e9
+                        for (i in 0..50) {
+                            val t = i / 50.0
+                            v.targetFreq = if (k == FeedbackKind.ACCEL) lo + (hi - lo) * t else hi - (hi - lo) * t
+                            v.targetAmp = vol; delay(40)
+                        }
+                    }
+                }
+                synth.silence(); delay(120)
+            } finally {
+                if (!_monitoring.value) synth.stop()
+            }
+        }
     }
 
     // ---- profili ----------------------------------------------------------------------------------
@@ -369,5 +423,5 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         )
     }
 
-    override fun onCleared() { stopMonitoring(); super.onCleared() }
+    override fun onCleared() { previewJob?.cancel(); stopMonitoring(); super.onCleared() }
 }

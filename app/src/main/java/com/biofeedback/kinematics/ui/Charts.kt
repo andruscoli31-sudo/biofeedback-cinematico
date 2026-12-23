@@ -19,7 +19,7 @@ class ChartSeries(val label: String, val color: Color, val y: FloatArray, val x:
 
 /** Grafico lineare minimale: assi, griglia, serie multiple, interruzione della linea sui valori NaN. */
 @Composable
-fun LineChart(series: List<ChartSeries>, unit: String, xUnit: String, modifier: Modifier = Modifier) {
+fun LineChart(series: List<ChartSeries>, unit: String, xUnit: String, modifier: Modifier = Modifier, markMax: Boolean = false) {
     val tm = rememberTextMeasurer()
     val small = TextStyle(color = Pal.muted, fontSize = 10.sp)
     Canvas(modifier) {
@@ -66,6 +66,19 @@ fun LineChart(series: List<ChartSeries>, unit: String, xUnit: String, modifier: 
                 i += stride
             }
             drawPath(path, s.color, style = Stroke(width = 2.dp.toPx()))
+            if (markMax && si == 0) {
+                // punto di velocità massima della finestra visibile
+                val im = s.y.indices.filter { !s.y[it].isNaN() }.maxByOrNull { s.y[it] }
+                if (im != null) {
+                    val px = left + ((s.x?.getOrNull(im) ?: im.toFloat()) - minX) / (maxX - minX) * w
+                    val py = pad + h - (s.y[im] - minY) / (maxY - minY) * h
+                    drawCircle(Pal.peak, 5.dp.toPx(), Offset(px, py))
+                    val txt = tm.measure("max ${fmt(s.y[im].toDouble(), 0)}", TextStyle(color = Pal.peak, fontSize = 11.sp))
+                    val gapX = 8.dp.toPx()
+                    val tx = if (px + gapX + txt.size.width <= left + w) px + gapX else px - gapX - txt.size.width
+                    drawText(txt, topLeft = Offset(tx, (py - txt.size.height * 0.8f).coerceAtLeast(0f)))
+                }
+            }
             drawText(tm, s.label, Offset(left + 6.dp.toPx() + si * 90.dp.toPx(), pad + 2.dp.toPx()), TextStyle(color = s.color, fontSize = 10.sp))
         }
     }

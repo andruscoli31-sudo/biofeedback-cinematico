@@ -17,6 +17,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -37,14 +38,14 @@ import kotlin.math.roundToInt
 fun fmt(v: Double, d: Int = 1): String = if (v.isNaN() || v.isInfinite()) "n/d" else String.format(Locale.US, "%.${d}f", v)
 
 @Composable
-fun Panel(title: String, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+fun Panel(title: String, modifier: Modifier = Modifier, accent: Color = Pal.accent, content: @Composable () -> Unit) {
     Card(
         modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(containerColor = Pal.surface),
         border = BorderStroke(1.dp, Pal.line)
     ) {
-        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(title.uppercase(), color = Pal.muted, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.sp)
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text(title, color = accent, fontSize = 16.sp, fontWeight = FontWeight.Bold)
             content()
         }
     }
@@ -57,55 +58,48 @@ fun Tile(label: String, value: String, unit: String, color: Color, modifier: Mod
         border = BorderStroke(1.dp, Pal.line)
     ) {
         Column(Modifier.padding(10.dp)) {
-            Text(label, color = Pal.muted, fontSize = 11.sp)
+            Text(label, color = Pal.muted, fontSize = 12.sp)
             Row(verticalAlignment = Alignment.Bottom) {
                 Text(value, color = color, fontSize = 24.sp, fontWeight = FontWeight.Medium)
                 Text(" $unit", color = Pal.muted, fontSize = 12.sp, modifier = Modifier.padding(bottom = 3.dp))
             }
-            if (sub != null) Text(sub, color = color, fontSize = 10.sp)
+            if (sub != null) Text(sub, color = color, fontSize = 12.sp)
         }
     }
 }
 
-/** Parametro numerico con interruttore ON/OFF indipendente e cursore. */
+/** Parametro con interruttore ON/OFF (regole evento) e regolazione a gradini. */
 @Composable
 fun ParamSlider(
     label: String, unit: String, p: Param, range: ClosedFloatingPointRange<Float>, step: Float,
     onChange: (Param) -> Unit, decimals: Int = 1, hint: String? = null
 ) {
     Column(Modifier.fillMaxWidth()) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Switch(checked = p.enabled, onCheckedChange = { onChange(p.copy(enabled = it)) })
-            Column(Modifier.padding(start = 10.dp).weight(1f)) {
-                Text(label, color = if (p.enabled) Pal.text else Pal.muted, fontSize = 14.sp)
-                if (hint != null) Text(hint, color = Pal.muted, fontSize = 10.sp)
-            }
-            Text("${fmt(p.value.toDouble(), decimals)} $unit", color = if (p.enabled) Pal.accent else Pal.muted, fontSize = 14.sp)
-        }
-        Slider(
-            value = p.value.coerceIn(range.start, range.endInclusive),
-            onValueChange = { v -> onChange(p.copy(value = ((v / step).roundToInt() * step).coerceIn(range.start, range.endInclusive))) },
-            valueRange = range, enabled = p.enabled
-        )
+        SwitchRow(label, p.enabled, { onChange(p.copy(enabled = it)) }, hint)
+        if (p.enabled) ValueSlider("", unit, p.value, range, step, { onChange(p.copy(value = it)) }, decimals)
     }
 }
 
-/** Valore semplice (senza ON/OFF). */
+/** Valore a gradini: cursore con scatti più pulsanti − e +. */
 @Composable
 fun ValueSlider(
     label: String, unit: String, value: Float, range: ClosedFloatingPointRange<Float>, step: Float,
     onChange: (Float) -> Unit, decimals: Int = 1
 ) {
+    fun snap(v: Float) = ((v / step).roundToInt() * step).coerceIn(range.start, range.endInclusive)
     Column(Modifier.fillMaxWidth()) {
         Row {
             Text(label, color = Pal.text, fontSize = 14.sp, modifier = Modifier.weight(1f))
-            Text("${fmt(value.toDouble(), decimals)} $unit", color = Pal.accent, fontSize = 14.sp)
+            Text("${fmt(value.toDouble(), decimals)} $unit", color = Pal.accent, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
         }
-        Slider(
-            value = value.coerceIn(range.start, range.endInclusive),
-            onValueChange = { onChange(((it / step).roundToInt() * step).coerceIn(range.start, range.endInclusive)) },
-            valueRange = range
-        )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            TextButton({ onChange(snap(value - step)) }, enabled = value > range.start) { Text("−", fontSize = 22.sp) }
+            Slider(
+                value = value.coerceIn(range.start, range.endInclusive), onValueChange = { onChange(snap(it)) },
+                valueRange = range, modifier = Modifier.weight(1f)
+            )
+            TextButton({ onChange(snap(value + step)) }, enabled = value < range.endInclusive) { Text("+", fontSize = 22.sp) }
+        }
     }
 }
 
@@ -114,7 +108,7 @@ fun SwitchRow(label: String, checked: Boolean, onChange: (Boolean) -> Unit, hint
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text(label, color = Pal.text, fontSize = 14.sp)
-            if (hint != null) Text(hint, color = Pal.muted, fontSize = 10.sp)
+            if (hint != null) Text(hint, color = Pal.muted, fontSize = 12.sp)
         }
         Switch(checked = checked, onCheckedChange = onChange)
     }
@@ -124,7 +118,7 @@ fun SwitchRow(label: String, checked: Boolean, onChange: (Boolean) -> Unit, hint
 fun <T> DropdownField(label: String, options: List<T>, selected: T, labelOf: (T) -> String, onSelect: (T) -> Unit, modifier: Modifier = Modifier) {
     var open by remember { mutableStateOf(false) }
     Column(modifier) {
-        Text(label, color = Pal.muted, fontSize = 11.sp)
+        Text(label, color = Pal.muted, fontSize = 12.sp)
         Box {
             OutlinedButton(onClick = { open = true }, modifier = Modifier.fillMaxWidth()) {
                 Text(labelOf(selected), maxLines = 1, modifier = Modifier.weight(1f))
@@ -142,7 +136,7 @@ fun <T> DropdownField(label: String, options: List<T>, selected: T, labelOf: (T)
 @Composable
 fun OutputsRow(out: OutputSel, onChange: (OutputSel) -> Unit) {
     Column {
-        Text("Uscite (nessuna selezionata = solo registrazione evento)", color = Pal.muted, fontSize = 11.sp)
+        Text("Uscite (nessuna selezionata = solo registrazione evento)", color = Pal.muted, fontSize = 12.sp)
         Row(verticalAlignment = Alignment.CenterVertically) {
             Checkbox(out.sound, { onChange(out.copy(sound = it)) }); Text("Suono", fontSize = 13.sp)
             Checkbox(out.vibration, { onChange(out.copy(vibration = it)) }); Text("Vibrazione", fontSize = 13.sp)
@@ -171,4 +165,4 @@ fun StatusChip(label: String, color: Color, active: Boolean, modifier: Modifier 
 }
 
 @Composable
-fun Note(text: String) = Text(text, color = Pal.muted, fontSize = 11.sp)
+fun Note(text: String) = Text(text, color = Pal.muted, fontSize = 12.sp)

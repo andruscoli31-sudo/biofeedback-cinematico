@@ -43,14 +43,38 @@ enum class Metric(val label: String, val unit: String, val signed: Boolean, val 
 enum class Comparator(val label: String) { ABOVE("supera"), BELOW("scende sotto") }
 
 @Serializable
-enum class DynSource(val label: String, val unit: String) {
-    LINEAR("Lineare (lungo la direzione del moto)", "m/s²"),
-    ANGULAR("Angolare (variazione di |ω|)", "°/s²")
+enum class DynSource(val label: String, val unit: String, val scale: BandScale) {
+    LINEAR("Lineare (lungo la direzione del moto)", "m/s²", BandScale(10f, 0.5f, 1)),
+    ANGULAR("Angolare (variazione di |ω|)", "°/s²", BandScale(1000f, 50f, 0));
+
+    val defaultBand get() = if (this == LINEAR) Band(1f, 5f) else Band(150f, 750f)
 }
+
+/** Scala a gradini di una barra di regolazione: da 0 a [max] con passo [step]. */
+class BandScale(val max: Float, val step: Float, val decimals: Int)
+
+/** Scala della velocità di picco (°/s). */
+val PEAK_SCALE = BandScale(600f, 30f, 0)
+
+/**
+ * Intervallo di biofeedback: il feedback si attiva solo fra tolleranza minima [lo] e massima [hi].
+ * Con [hi] sull'ultimo gradino della scala non c'è limite superiore.
+ */
+@Serializable
+data class Band(val lo: Float, val hi: Float) {
+    fun openTop(scale: BandScale) = hi >= scale.max
+    fun contains(x: Double, scale: BandScale, sens: Double = 1.0) =
+        x >= lo / sens && (openTop(scale) || x <= hi / sens)
+}
+
+/** Timbro dei toni di accelerazione, decelerazione ed eventi. */
+@Serializable
+enum class Timbre(val label: String) { SINE("Sinusoidale"), ORGAN("Organo"), STRINGS("Archi") }
 
 @Serializable
 data class GeneralConfig(
-    val sampleRateHz: Int = 100,
+    val sampleRateHz: Int = 200,
+    val timbre: Timbre = Timbre.SINE,
     val sensitivity: Float = 1f,                       // moltiplica la sensibilità: soglia effettiva = soglia / sensibilità
     val volume: Param = Param(0.7f),                   // intensità sonora 0..1
     val vibrationIntensity: Param = Param(0.6f),       // 0..1
@@ -66,7 +90,8 @@ data class QuietConfig(
     val minDurationMs: Param = Param(800f),
     val tolerance: Param = Param(0.3f),                // isteresi in uscita (frazione della soglia)
     val delayMs: Param = Param(0f, false),
-    val toneHz: Param = Param(660f),
+    val toneHz: Param = Param(880f),                   // altezza della campanella
+    val soundDurationS: Float = 0f,                    // durata del suono continuo; 0 = per tutta la quiete
     val out: OutputSel = OutputSel()
 )
 
@@ -75,13 +100,21 @@ data class QuietConfig(
 data class DynamicsConfig(
     val enabled: Boolean = false,
     val source: DynSource = DynSource.ANGULAR,
-    val threshold: Param = Param(150f),                // unità secondo [source]
-    val fullScale: Param = Param(600f),                // eccesso oltre soglia al quale il tono raggiunge l'estremo
+    val band: Band = source.defaultBand,               // intervallo che attiva il feedback, unità secondo [source]
     val minDurationMs: Param = Param(60f),
     val delayMs: Param = Param(0f, false),
-    val fMinHz: Param = Param(300f),
-    val fMaxHz: Param = Param(1800f),
+    val fMinHz: Param = Param(100f),
+    val fMaxHz: Param = Param(2000f),
     val slewHzPerS: Param = Param(2500f),              // velocità massima di variazione del tono
+    val out: OutputSel = OutputSel()
+)
+
+/** D. Punto di velocità massima: segnale breve quando la velocità angolare raggiunge il picco e inizia a calare. */
+@Serializable
+data class PeakConfig(
+    val enabled: Boolean = false,
+    val band: Band = Band(60f, 600f),                  // °/s: sono segnalati solo i picchi in questo intervallo
+    val toneHz: Float = 1500f,
     val out: OutputSel = OutputSel()
 )
 
@@ -114,9 +147,8 @@ data class Profile(
     val general: GeneralConfig = GeneralConfig(),
     val quiet: QuietConfig = QuietConfig(),
     val accel: DynamicsConfig = DynamicsConfig(),
-    val decel: DynamicsConfig = DynamicsConfig(
-        threshold = Param(150f), fMinHz = Param(300f), fMaxHz = Param(1800f)
-    ),
+    val decel: DynamicsConfig = DynamicsConfig(),
+    val peak: PeakConfig = PeakConfig(),
     val rules: List<EventRule> = emptyList(),
     val builtIn: Boolean = false
 )

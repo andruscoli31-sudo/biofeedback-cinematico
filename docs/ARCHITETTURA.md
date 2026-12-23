@@ -1,6 +1,6 @@
 # Biofeedback Cinematico – Architettura tecnica
 
-Versione 0.2.0 · Android nativo (Kotlin) · minSdk 29 (Android 10) · targetSdk 34
+Versione 0.3.0 · Android nativo (Kotlin) · minSdk 29 (Android 10) · targetSdk 34
 
 ## 1. Stato di avanzamento rispetto alle fasi del prompt
 
@@ -12,7 +12,7 @@ Versione 0.2.0 · Android nativo (Kotlin) · minSdk 29 (Android 10) · targetSdk
 | 4 | Profili, variabilità, confronto sessioni, report | **Parziale**: profili ✔, variabilità/regolarità ✔, confronto fra due sessioni ✔ (grafico + tabella). Report PDF ✘ |
 
 Non è stato possibile provare l'app su uno smartphone fisico nell'ambiente di sviluppo: la logica numerica è
-verificata con 18 test unitari su dati sintetici (`app/src/test`), l'interfaccia compila e l'APK si genera, ma
+verificata con 30 test (logica, suono e schermate) su dati sintetici (`app/src/test`), l'interfaccia compila e l'APK si genera, ma
 **la prova sul dispositivo reale è il primo passo da fare** (vedi README, "Primo collaudo").
 
 ## 2. Librerie
@@ -46,7 +46,7 @@ config/        Config               modello dei profili (tutti i parametri, cias
                DefaultProfiles      6 profili terapeutici + "Prova rapida"
                ProfileRepository    persistenza JSON
 feedback/      FeedbackEngine       valuta soglie/regole → suono, vibrazione, indicatori
-               ToneSynth            2 voci continue (accel ↑, decel ↓) + beep, slew-rate del tono
+               ToneSynth            2 voci continue (accel ↑, decel ↓), campanella di quiete, segnali brevi, 3 timbri
                Haptics              impulsi vibratori
 calibration/   Calibrator, Calibration   procedura guidata e rapporto JSON
 recording/     SessionRecorder      raw.csv, processed.csv, events.csv, meta.json
@@ -55,7 +55,7 @@ ui/            Monitor, Profili (Settings), Calibrazione, Registrazioni, grafici
 MainViewModel  orchestrazione sensori → motore → feedback → registrazione
 ```
 
-Flusso dei dati (thread dei sensori, ~100 Hz):
+Flusso dei dati (thread dei sensori, ~200 Hz):
 
 ```
 SensorHub ─► KinematicsEngine ─► FeedbackEngine ─► ToneSynth / Haptics
@@ -102,7 +102,8 @@ Grandezza selezionabile:
 - **Lineare**: componente dell'accelerazione lungo la direzione del moto (m/s²), con la direzione data da una velocità a memoria
   breve (integratore con perdita, τ = 1 s) usata solo per orientare l'asse, non per lo spostamento.
 
-Oltre soglia, l'eccesso normalizzato `n = (x − soglia)/fondo_scala ∈ [0,1]` pilota il tono:
+Il feedback è attivo solo se `x` è fra tolleranza minima e massima (`Band`); con la massima a fondo scala non c'è limite superiore.
+La posizione nell'intervallo `n = (x − min)/(max − min) ∈ [0,1]` pilota il tono:
 accelerazione `f = f_min + (f_max − f_min)·n` (ascendente), decelerazione `f = f_max − (f_max − f_min)·n` (discendente).
 La frequenza è limitata in velocità di variazione (Hz/s, regolabile) e l'ampiezza ha rampe di 10 ms (niente click).
 
@@ -173,8 +174,19 @@ Le calibrazioni sono salvate anche in `files/calibrations/` (privata dell'app).
 
 ## 8. Test
 
-`./gradlew :app:testDebugUnitTest` – 18 test JVM: quaternioni, convergenza dell'orientamento con bias del giroscopio,
+`./gradlew :app:testDebugUnitTest` – 30 test JVM: quaternioni, convergenza dell'orientamento con bias del giroscopio,
 robustezza a spinte dinamiche, isteresi della quiete (incluso parametro OFF), oscillazioni (regolari/irregolari/rumore),
 spostamento noto con ZUPT, stima dichiarata non disponibile su movimenti lunghi, azzeramento angoli, tono ascendente/discendente,
 indipendenza dei tre feedback, sensibilità, soglie negative separate, regole senza uscita (solo registro), "troppo lento" solo in movimento,
 serializzazione dei profili, sintesi audio.
+
+## Novità della versione 0.3.0
+
+- **Quiete** (`ToneSynth.Bell`): squillo tipo sveglia di 0,7 s all'inizio, poi suono di campana continuo per tutta la quiete
+  o per `soundDurationS` secondi. Tace entro circa 30 ms dalla fine della quiete.
+- **Intervallo** (`Band`): sostituisce soglia e fondo scala. Fuori dall'intervallo il suono è spento.
+- **Timbri** (`Timbre`): sinusoidale (predefinito), organo, archi. Le armoniche oltre la banda campionabile sono escluse.
+- **Punto di velocità massima** (`PeakDetector`): il picco è confermato quando la velocità angolare cala dell'8 % (almeno 5 °/s),
+  quindi il segnale arriva poco dopo il massimo vero. È un picco angolare, non della velocità lineare, che è solo una stima.
+- **Predefiniti**: 200 Hz, 100–2000 Hz, onda sinusoidale.
+- I profili salvati con la 0.2.0 non hanno l'intervallo: in quel caso si usano i valori predefiniti.

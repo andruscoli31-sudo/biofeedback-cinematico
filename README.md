@@ -16,7 +16,8 @@ Il file `dist/BiofeedbackCinematico-debug.apk` è già compilato.
 1. Copiare il file `BiofeedbackCinematico-debug.apk` sul telefono (cavo USB, Google Drive, e-mail a se stessi…).
 2. Sul telefono aprire l'app **File** (o "I miei file"), toccare il file `.apk`.
 3. Android chiede di consentire l'installazione da questa fonte: toccare **Impostazioni**, attivare **Consenti da questa fonte**, tornare indietro.
-4. Toccare **Installa**. Se compare l'avviso di Play Protect ("app non riconosciuta"), toccare **Installa comunque**:
+4. Se è già installata la versione 0.2.0, prima esportare le registrazioni da conservare (scheda Registrazioni) e disinstallarla: Android rifiuta l'aggiornamento perché la chiave di firma è cambiata. Dalla 0.3.0 in poi basta installare sopra.
+   Toccare **Installa**. Se compare l'avviso di Play Protect ("app non riconosciuta"), toccare **Installa comunque**:
    è normale, l'APK è firmato con la chiave di debug e non proviene dal Play Store.
 5. Aprire **Biofeedback Cinematico** dal menu delle app.
 
@@ -58,8 +59,9 @@ Per eseguire i test automatici: `gradlew.bat testDebugUnitTest` (Windows) oppure
 
 L'app non è stata provata su un telefono reale durante lo sviluppo. Provare in quest'ordine:
 
-1. Aprire l'app → scheda **Monitor** → **Avvia**. Il banner deve diventare blu "QUIETE" a telefono fermo; la frequenza (es. "100 Hz") deve comparire sotto il banner.
-2. Con il profilo predefinito "Prova rapida": ruotare il telefono rapidamente → si sente un tono che **sale** mentre la rotazione accelera e un tono che **scende** mentre rallenta; a telefono fermo un breve beep di quiete.
+1. Aprire l'app → scheda **Monitor** → **Avvia**. A telefono fermo il riquadro in alto diventa blu, "In quiete"; a destra compare la frequenza reale (circa 200 Hz).
+2. Con il profilo predefinito "Prova rapida": ruotare il telefono rapidamente → si sente un tono che **sale** mentre la rotazione accelera e un tono che **scende** mentre rallenta; al punto di velocità massima un segnale breve; a telefono fermo uno squillo di campanella e poi un suono continuo finché non ci si muove.
+   Se la rotazione è molto brusca e supera la tolleranza massima il tono tace: è voluto (zona rossa).
 3. Scheda **Calibrazione** → seguire i 4 passi con il telefono fissato al segmento. Alla fine tutti i controlli devono essere ✔.
 4. Verificare le misure contro un riferimento semplice: ruotare il telefono di 90° appoggiandolo a uno spigolo di tavolo → "Escursione angolare" ≈ 90°.
 5. Per lo spostamento lineare: spostare il telefono di 30 cm in 1 s e fermarlo. L'ordine di grandezza deve essere corretto; il valore è sempre accompagnato dall'etichetta di affidabilità. **Non** usarlo per misure assolute di distanza.
@@ -74,11 +76,11 @@ L'app non è stata provata su un telefono reale durante lo sviluppo. Provare in 
 | **Profili** | Scelta/duplicazione/ripristino profili; tutte le soglie, ciascuna con interruttore ON/OFF; regole evento personalizzate |
 | **Registrazioni** | Elenco, grafici, **confronto A/B** di due sessioni con tabella riassuntiva, esportazione ZIP (CSV + meta.json), eliminazione |
 
-Colori: **blu** = quiete · **verde** = movimento entro i parametri · **ambra** = soglia superata.
+Colori: **blu** = quiete · **verde** = movimento entro i parametri · **ambra** = evento segnalato. Nelle barre a gradini: **verde** = attiva il feedback · **giallo** = tollerato · **rosso** = escluso.
 
 Note d'uso:
 - L'app tiene lo schermo acceso e **ferma i sensori quando esce dal primo piano** (risparmio energetico, nessun suono in background). Una registrazione in corso viene salvata.
-- Il volume del telefono (contenuti multimediali) determina il volume massimo del tono; "Intensità sonora" è la frazione di quel volume.
+- Il volume del telefono (contenuti multimediali) determina il volume massimo del tono; "Volume" è la frazione di quel volume.
 - Distanza/spostamento: leggere sempre la dicitura *attendibile / incertezza elevata / non disponibile*.
 
 ## E. Dove sono i file registrati
